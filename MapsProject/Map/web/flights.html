@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Flight Tracker Map</title>
+    <link rel="stylesheet" href="leaflet.css" />
+    <script src="leaflet.js"></script>
+    <style>
+        html, body, #map { margin: 0; padding: 0; height: 100%; width: 100%; }
+        #map { background: #aad3df; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+
+        /* The rotating plane glyph. `transform` is set per-aircraft from its
+           true track so the nose points along the direction of travel. */
+        .plane {
+            width: 26px;
+            height: 26px;
+            transform-origin: 50% 50%;
+            transition: transform 0.4s ease-out;
+        }
+        .plane svg { display: block; width: 26px; height: 26px; }
+        .plane svg path {
+            fill: #007aff;
+            stroke: #ffffff;
+            stroke-width: 1.1;
+            paint-order: stroke;
+            filter: drop-shadow(0 1px 1.5px rgba(0,0,0,0.4));
+        }
+        /* Military aircraft get a distinct amber fill. */
+        .plane.mil svg path { fill: #ff9f0a; }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <script>
+        // Centered on Tampa (the project's target locale); the Swift side owns
+        // the search area, this is just the initial camera.
+        var map = L.map('map', { zoomControl: true, attributionControl: true, preferCanvas: true })
+            .setView([27.95, -82.46], 6);
+
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+
+        // Live markers keyed by ICAO hex, so updates diff instead of rebuild.
+        var planes = {};
+
+        var PLANE_SVG =
+            '<svg viewBox="0 0 24 24">' +
+            '<path d="M12 2 L13.6 9.5 L22 14 L22 15.8 L13.6 13 L13.6 19.8 L16.5 21.8 L16.5 23 ' +
+            'L12 21.2 L7.5 23 L7.5 21.8 L10.4 19.8 L10.4 13 L2 15.8 L2 14 L10.4 9.5 Z"/></svg>';
+
+        function makeIcon(a) {
+            var cls = 'plane' + (a.mil ? ' mil' : '');
+            var html = '<div class="' + cls + '" style="transform: rotate(' + a.track + 'deg)">' + PLANE_SVG + '</div>';
+            return L.divIcon({ className: '', html: html, iconSize: [26, 26], iconAnchor: [13, 13] });
+        }
+
+        // Rotates/recolors an existing marker's glyph in place, falling back to
+        // replacing the icon if the element isn't in the DOM yet.
+        function updateIcon(marker, a) {
+            var el = marker.getElement();
+            var glyph = el ? el.querySelector('.plane') : null;
+            if (glyph) {
+                glyph.style.transform = 'rotate(' + a.track + 'deg)';
+                if (a.mil) { glyph.classList.add('mil'); } else { glyph.classList.remove('mil'); }
+            } else {
+                marker.setIcon(makeIcon(a));
+            }
+        }
+
+        function fireTap(hex) {
+            if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aircraftTap) {
+                window.webkit.messageHandlers.aircraftTap.postMessage(hex);
+            }
+        }
+
+        // Replaces the visible fleet with `list`, diffing by hex: move existing
+        // markers, add new ones, remove any that dropped out of the filter.
+        window.setAircraft = function (list) {
+            var present = {};
+            list.forEach(function (a) {
+                present[a.hex] = true;
+                var marker = planes[a.hex];
+                if (marker) {
+                    marker.setLatLng([a.lat, a.lon]);
+                    updateIcon(marker, a);
+                } else {
+                    marker = L.marker([a.lat, a.lon], { icon: makeIcon(a) });
+                    (function (hex) {
+                        marker.on('click', function () { fireTap(hex); });
+                    })(a.hex);
+                    marker.addTo(map);
+                    planes[a.hex] = marker;
+                }
+            });
+            Object.keys(planes).forEach(function (hex) {
+                if (!present[hex]) {
+                    map.removeLayer(planes[hex]);
+                    delete planes[hex];
+                }
+            });
+        };
+
+        // Clears every marker.
+        window.reset = function () {
+            Object.keys(planes).forEach(function (hex) { map.removeLayer(planes[hex]); });
+            planes = {};
+        };
+    </script>
+</body>
+</html>

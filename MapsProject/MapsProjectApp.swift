@@ -11,7 +11,17 @@ import SwiftUI
 struct MapsProjectApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            TabView {
+                ContentView()
+                    .tabItem {
+                        Label("Traceroute", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+
+                FlightTrackerView()
+                    .tabItem {
+                        Label("Flights", systemImage: "airplane")
+                    }
+            }
         }
     }
 }
